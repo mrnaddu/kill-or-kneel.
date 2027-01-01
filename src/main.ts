@@ -1,4 +1,4 @@
-import { Game } from './game';
+import { Game } from './game/game';
 
 // Styles are linked from index.html's <head> so they load before the first paint.
 document.body.classList.add('ready');
@@ -27,5 +27,6 @@ async function boot() {
 
 boot().catch((err: unknown) => {
   console.error(err);
-  status(`Failed to start: ${String(err)}`);
+  const able = document.createElement('canvas').getContext('webgl2');
+  status(able ? `Failed to start: ${String(err)}` : 'This game draws in 3D, and this browser has that switched off. Turn on hardware acceleration in its settings, then reload.');
 });

@@ -16,7 +16,7 @@
         background: #0b0908; font-family: Constantia, 'Iowan Old Style', Cambria, Georgia, serif; }
     </style>
     <!-- Render-blocking: the page never shows unstyled. -->
-    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/ui/style.css" />
   </head>
   <body>
     <!-- The title, drawn as strokes of a broad pen: no font to download. -->
@@ -68,29 +68,10 @@
       </main>
       <section class="shelf" aria-label="Choices">
         <p id="pickDesc" aria-live="polite"></p>
-        <div class="cards" id="cards-fighter" role="tabpanel" aria-labelledby="tab-fighter">
-          <button type="button" data-fighter="0" aria-pressed="false"><img src="/menu/fighter-recruit.webp" alt="" draggable="false" /><span>Recruit</span></button>
-          <button type="button" data-fighter="1" aria-pressed="false"><img src="/menu/fighter-aldric.webp" alt="" draggable="false" /><span>Aldric</span></button>
-          <button type="button" data-fighter="2" aria-pressed="false"><img src="/menu/fighter-knight.webp" alt="" draggable="false" /><span>Templar</span></button>
-        </div>
-        <div class="cards hidden" id="cards-weapon" role="tabpanel" aria-labelledby="tab-weapon">
-          <button type="button" data-weapon="0" aria-pressed="false"><img src="/menu/weapon-longsword.webp" alt="" draggable="false" /><span>Longsword</span></button>
-          <button type="button" data-weapon="1" aria-pressed="false"><img src="/menu/weapon-mace.webp" alt="" draggable="false" /><span>Mace</span></button>
-          <button type="button" data-weapon="2" aria-pressed="false"><img src="/menu/weapon-spear.webp" alt="" draggable="false" /><span>Spear</span></button>
-        </div>
-        <div class="cards hidden" id="cards-match" role="tabpanel" aria-labelledby="tab-match">
-          <button type="button" data-match="duel" aria-pressed="false"><img src="/menu/match-duel.webp" alt="" draggable="false" /><span>Swordsmen</span></button>
-          <button type="button" data-match="pair" aria-pressed="false"><img src="/menu/match-pair.webp" alt="" draggable="false" /><span>Two men</span></button>
-          <button type="button" data-match="wolf" aria-pressed="false"><img src="/menu/match-wolf.webp" alt="" draggable="false" /><span>Wolf</span></button>
-          <button type="button" data-match="bear" aria-pressed="false"><img src="/menu/match-bear.webp" alt="" draggable="false" /><span>Bear</span></button>
-          <button type="button" data-match="tiger" aria-pressed="false"><img src="/menu/match-tiger.webp" alt="" draggable="false" /><span>Tiger</span></button>
-        </div>
-        <div class="cards hidden" id="cards-map" role="tabpanel" aria-labelledby="tab-map">
-          <button type="button" data-map="village" aria-pressed="false"><img src="/menu/map-village.webp" alt="" draggable="false" /><span>Village</span></button>
-          <button type="button" data-map="snow" aria-pressed="false"><img src="/menu/map-snow.webp" alt="" draggable="false" /><span>Snowfield</span></button>
-          <button type="button" data-map="night" aria-pressed="false"><img src="/menu/map-night.webp" alt="" draggable="false" /><span>Torchlight</span></button>
-          <button type="button" data-map="arena" aria-pressed="false"><img src="/menu/map-arena.webp" alt="" draggable="false" /><span>Colosseum</span></button>
-        </div>
+        <div class="cards" id="cards-fighter" role="tabpanel" aria-labelledby="tab-fighter"></div>
+        <div class="cards hidden" id="cards-weapon" role="tabpanel" aria-labelledby="tab-weapon"></div>
+        <div class="cards hidden" id="cards-match" role="tabpanel" aria-labelledby="tab-match"></div>
+        <div class="cards hidden" id="cards-map" role="tabpanel" aria-labelledby="tab-map"></div>
       </section>
       <dialog id="keys" aria-label="Controls">
         <h2>Controls</h2>
@@ -128,6 +109,7 @@
         <svg class="load-title" viewBox="0 0 249 186" role="img" aria-label="Kill or Kneel"><use href="#wordmark" /></svg>
         <div class="load-bar"><span></span></div>
         <p id="loadingStatus">Forging steel…</p>
+        <noscript>This game runs in your browser and needs JavaScript. Turn it on and reload.</noscript>
       </div>
     </div>
 
