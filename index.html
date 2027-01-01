@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Wager of Battle</title>
+    <meta name="description" content="Medieval ring fights in your browser, against swordsmen, a wolf, a bear or a tiger. Your mouse is your sword arm." />
+    <meta name="theme-color" content="#0d0b09" />
+    <!-- Critical styles inline so the very first paint is already the dark loading screen. -->
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0908; color: #d8ccb4; }
+      body > *:not(#loading) { visibility: hidden; }
+      body.ready > *:not(#loading) { visibility: visible; }
+      #loading { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center;
+        background: #0b0908; font-family: Constantia, 'Iowan Old Style', Cambria, Georgia, serif; }
+    </style>
+    <!-- Render-blocking: the page never shows unstyled. -->
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <!-- The title, drawn as strokes of a broad pen: no font to download. -->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true"><symbol id="wordmark" viewBox="0 0 292 192"><path d="M1.29 14.37L11.71 5.63L19.21 12.63L8.79 21.37ZM8.79 21.37L19.21 12.63L19.21 67.13L8.79 75.87ZM8.79 75.87L19.21 67.13L30.21 76.63L19.79 85.37ZM19.79 85.37L31.29 75.37L41.71 66.63L30.21 76.63ZM23.29 14.37L33.71 5.63L41.71 13.13L31.29 21.87ZM31.29 21.87L41.71 13.13L41.71 67.13L31.29 75.87ZM31.29 75.87L41.71 67.13L52.71 76.63L42.29 85.37ZM42.29 85.37L52.71 76.63L64.71 66.63L54.29 75.37ZM44.79 13.37L55.21 4.63L64.71 13.13L54.29 21.87ZM54.29 21.87L64.71 13.13L64.71 66.63L54.29 75.37ZM73.09 46.87L83.59 36.87L94.01 28.13L83.51 38.13ZM83.59 36.87L94.01 28.13L104.51 37.13L94.09 45.87ZM94.09 45.87L104.51 37.13L104.51 68.13L94.09 76.87ZM94.09 76.87L104.51 68.13L110.01 73.63L99.59 82.37ZM73.59 68.87L84.01 60.13L104.01 47.63L93.59 56.37ZM73.59 68.87L84.01 60.13L84.01 68.13L73.59 76.87ZM73.59 76.87L84.01 68.13L93.51 76.63L83.09 85.37ZM83.09 85.37L93.59 76.37L104.01 67.63L93.51 76.63ZM125.89 78.87L136.39 69.87L146.81 61.13L136.31 70.13ZM115.89 70.37L126.31 61.63L136.31 70.13L125.89 78.87ZM115.89 44.87L126.31 36.13L126.31 61.63L115.89 70.37ZM115.89 44.87L125.39 36.87L135.81 28.13L126.31 36.13ZM125.39 36.87L135.81 28.13L146.81 37.13L136.39 45.87ZM136.39 45.87L146.81 37.13L146.81 85.13L136.39 93.87ZM126.39 102.37L136.39 93.87L146.81 85.13L136.81 93.63ZM113.89 93.87L124.31 85.13L136.81 93.63L126.39 102.37ZM166.19 85.37L175.69 76.37L186.11 67.63L176.61 76.63ZM156.19 76.87L166.61 68.13L176.61 76.63L166.19 85.37ZM156.19 44.87L166.61 36.13L166.61 68.13L156.19 76.87ZM156.19 44.87L165.69 36.87L176.11 28.13L166.61 36.13ZM165.69 36.87L176.11 28.13L186.11 36.63L175.69 45.37ZM175.69 45.37L186.11 36.63L186.11 42.13L175.69 50.87ZM157.19 65.87L167.61 57.13L186.11 42.13L175.69 50.87ZM190.49 36.87L200.91 28.13L205.91 33.13L195.49 41.87ZM195.49 41.87L205.91 33.13L205.91 68.13L195.49 76.87ZM195.49 76.87L205.91 68.13L211.41 73.63L200.99 82.37ZM195.49 48.87L205.49 38.87L215.91 30.13L205.91 40.13ZM205.49 38.87L215.91 30.13L222.41 35.63L211.99 44.37ZM10.77 152.98L16.66 148.02L23.12 142.6L17.23 147.56ZM16.66 148.02L23.12 142.6L29.94 148.18L23.48 153.6ZM23.48 153.6L29.94 148.18L29.94 168.02L23.48 173.44ZM17.59 178.4L23.48 173.44L29.94 168.02L24.05 172.98ZM10.77 172.82L17.23 167.4L24.05 172.98L17.59 178.4ZM10.77 152.98L17.23 147.56L17.23 167.4L10.77 172.82ZM35.45 139.03L41.91 133.61L41.91 172.98L35.45 178.4ZM35.45 139.03L41.65 133.76L48.11 128.34L41.91 133.61ZM41.65 133.76L48.11 128.34L52.76 132.37L46.3 137.79ZM30.8 150.19L37.26 144.77L50.28 144.77L43.82 150.19ZM58.18 127.37L69.18 117.37L79.6 108.63L68.6 118.63ZM69.18 117.37L79.6 108.63L103.6 116.13L93.18 124.87ZM93.18 124.87L103.6 116.13L106.1 122.13L95.68 130.87ZM95.68 130.87L106.1 122.13L106.1 132.13L95.68 140.87ZM80.18 152.87L90.6 144.13L106.1 132.13L95.68 140.87ZM70.68 121.37L81.1 112.63L81.1 171.63L70.68 180.37ZM70.68 156.87L81.1 148.13L91.6 139.63L81.18 148.37ZM81.18 148.37L91.6 139.63L109.6 148.13L99.18 156.87ZM99.18 156.87L109.6 148.13L111.1 153.63L100.68 162.37ZM100.68 162.37L111.1 153.63L111.1 170.63L100.68 179.37ZM89.18 189.87L100.68 179.37L111.1 170.63L99.6 181.13ZM72.18 181.37L82.6 172.63L99.6 181.13L89.18 189.87ZM59.68 189.37L70.1 180.63L82.6 172.63L72.18 181.37ZM87.13 125.22L90.05 122.78L90.05 171.28L87.13 173.72ZM119.48 150.87L129.98 140.87L140.4 132.13L129.9 142.13ZM129.98 140.87L140.4 132.13L150.9 141.13L140.48 149.87ZM140.48 149.87L150.9 141.13L150.9 172.13L140.48 180.87ZM140.48 180.87L150.9 172.13L156.4 177.63L145.98 186.37ZM119.98 172.87L130.4 164.13L150.4 151.63L139.98 160.37ZM119.98 172.87L130.4 164.13L130.4 172.13L119.98 180.87ZM119.98 180.87L130.4 172.13L139.9 180.63L129.48 189.37ZM129.48 189.37L139.98 180.37L150.4 171.63L139.9 180.63ZM162.28 130.87L172.7 122.13L172.7 172.13L162.28 180.87ZM162.28 180.87L172.7 172.13L180.7 179.63L170.28 188.37ZM170.28 188.37L177.78 181.87L188.2 173.13L180.7 179.63ZM154.78 144.37L165.2 135.63L186.2 135.63L175.78 144.37ZM194.08 130.87L204.5 122.13L204.5 172.13L194.08 180.87ZM194.08 180.87L204.5 172.13L212.5 179.63L202.08 188.37ZM202.08 188.37L209.58 181.87L220 173.13L212.5 179.63ZM186.58 144.37L197 135.63L218 135.63L207.58 144.37ZM220.88 113.37L231.3 104.63L236.3 109.63L225.88 118.37ZM225.88 118.37L236.3 109.63L236.3 172.13L225.88 180.87ZM225.88 180.87L236.3 172.13L243.8 179.13L233.38 187.87ZM233.38 187.87L239.38 182.37L249.8 173.63L243.8 179.13ZM265.18 189.37L274.68 180.37L285.1 171.63L275.6 180.63ZM255.18 180.87L265.6 172.13L275.6 180.63L265.18 189.37ZM255.18 148.87L265.6 140.13L265.6 172.13L255.18 180.87ZM255.18 148.87L264.68 140.87L275.1 132.13L265.6 140.13ZM264.68 140.87L275.1 132.13L285.1 140.63L274.68 149.37ZM274.68 149.37L285.1 140.63L285.1 146.13L274.68 154.87ZM256.18 169.87L266.6 161.13L285.1 146.13L274.68 154.87Z" /></symbol></svg>
+    <div id="app"></div>
+    <div id="vignette"></div>
+
+    <div id="hud" class="hidden">
+      <div id="enemy" class="bar-block top">
+        <div class="label"><span id="enemyName"></span><span id="roundLabel"></span></div>
+        <div class="bar"><div id="enemyFill" class="fill"></div></div>
+        <div id="enemyState" class="state"></div>
+      </div>
+      <div class="bar-block bottom">
+        <div class="label"><span id="youName">You</span><span id="killLabel"></span></div>
+        <div class="bar"><div id="youFill" class="fill"></div></div>
+        <div class="wind" title="Stamina"><div id="youWind"></div></div>
+        <div id="youState" class="state"></div>
+      </div>
+      <div id="take"><b id="takeKey">E</b><span id="takeName"></span></div>
+      <div id="pad" title="Hand position"><div id="padDot"></div></div>
+      <div id="hint"><span><b>Mouse</b> swing</span><span><b>Right-click</b> thrust</span><span><b>Shift</b> sprint</span><span><b>Space</b> jump</span><span><b>C</b> crouch</span><span><b>V</b> view</span><span><b>Esc</b> pause and controls</span></div>
+    </div>
+    <div id="caption"><b id="captionName"></b><span id="captionDetail"></span></div>
+    <div id="skip">Click to skip</div>
+    <div id="fade"></div>
+    <div id="popups"></div>
+    <div id="banner" class="hidden"><h2 id="bannerTitle"></h2><p id="bannerSub"></p>
+      <div class="banner-actions">
+        <button type="button" id="againBtn" class="primary">Fight again</button>
+        <button type="button" id="deathMenuBtn" class="ghost">Back to the menu</button>
+      </div>
+    </div>
+
+    <div id="menu" class="overlay">
+      <main class="panel">
+        <h1><svg class="title" viewBox="0 0 292 192" aria-hidden="true"><use href="#wordmark" /></svg><span class="sr">Wager of Battle</span></h1>
+        <p class="tag">Two walk in. Whoever walks out was telling the truth.</p>
+        <div class="rows" role="tablist" aria-orientation="vertical" aria-label="Set up the fight">
+          <button type="button" role="tab" id="tab-fighter" data-tab="fighter" aria-controls="cards-fighter" aria-selected="true"><span>Fighter</span><b></b></button>
+          <button type="button" role="tab" id="tab-weapon" data-tab="weapon" aria-controls="cards-weapon" aria-selected="false"><span>Weapon</span><b></b></button>
+          <button type="button" role="tab" id="tab-match" data-tab="match" aria-controls="cards-match" aria-selected="false"><span>Opponent</span><b></b></button>
+          <button type="button" role="tab" id="tab-map" data-tab="map" aria-controls="cards-map" aria-selected="false"><span>Ground</span><b></b></button>
+        </div>
+        <div class="go">
+          <button type="button" id="startFight" class="primary">Fight</button>
+          <button type="button" id="showKeys" class="plain">Controls</button>
+        </div>
+      </main>
+      <section class="shelf" aria-label="Choices">
+        <p id="pickDesc" aria-live="polite"></p>
+        <div class="cards" id="cards-fighter" role="tabpanel" aria-labelledby="tab-fighter">
+          <button type="button" data-fighter="0" aria-pressed="false"><img src="/menu/fighter-recruit.webp" alt="" draggable="false" /><span>Recruit</span></button>
+          <button type="button" data-fighter="1" aria-pressed="false"><img src="/menu/fighter-aldric.webp" alt="" draggable="false" /><span>Aldric</span></button>
+          <button type="button" data-fighter="2" aria-pressed="false"><img src="/menu/fighter-knight.webp" alt="" draggable="false" /><span>Templar</span></button>
+        </div>
+        <div class="cards hidden" id="cards-weapon" role="tabpanel" aria-labelledby="tab-weapon">
+          <button type="button" data-weapon="0" aria-pressed="false"><img src="/menu/weapon-longsword.webp" alt="" draggable="false" /><span>Longsword</span></button>
+          <button type="button" data-weapon="1" aria-pressed="false"><img src="/menu/weapon-mace.webp" alt="" draggable="false" /><span>Mace</span></button>
+          <button type="button" data-weapon="2" aria-pressed="false"><img src="/menu/weapon-spear.webp" alt="" draggable="false" /><span>Spear</span></button>
+        </div>
+        <div class="cards hidden" id="cards-match" role="tabpanel" aria-labelledby="tab-match">
+          <button type="button" data-match="duel" aria-pressed="false"><img src="/menu/match-duel.webp" alt="" draggable="false" /><span>Swordsmen</span></button>
+          <button type="button" data-match="pair" aria-pressed="false"><img src="/menu/match-pair.webp" alt="" draggable="false" /><span>Two men</span></button>
+          <button type="button" data-match="wolf" aria-pressed="false"><img src="/menu/match-wolf.webp" alt="" draggable="false" /><span>Wolf</span></button>
+          <button type="button" data-match="bear" aria-pressed="false"><img src="/menu/match-bear.webp" alt="" draggable="false" /><span>Bear</span></button>
+          <button type="button" data-match="tiger" aria-pressed="false"><img src="/menu/match-tiger.webp" alt="" draggable="false" /><span>Tiger</span></button>
+        </div>
+        <div class="cards hidden" id="cards-map" role="tabpanel" aria-labelledby="tab-map">
+          <button type="button" data-map="village" aria-pressed="false"><img src="/menu/map-village.webp" alt="" draggable="false" /><span>Village</span></button>
+          <button type="button" data-map="snow" aria-pressed="false"><img src="/menu/map-snow.webp" alt="" draggable="false" /><span>Snowfield</span></button>
+          <button type="button" data-map="night" aria-pressed="false"><img src="/menu/map-night.webp" alt="" draggable="false" /><span>Torchlight</span></button>
+          <button type="button" data-map="arena" aria-pressed="false"><img src="/menu/map-arena.webp" alt="" draggable="false" /><span>Colosseum</span></button>
+        </div>
+      </section>
+      <dialog id="keys" aria-label="Controls">
+        <h2>Controls</h2>
+        <p>Move the mouse to swing. The faster it moves, the harder the blow.</p>
+        <dl class="keys">
+          <div><dt>Mouse</dt><dd>swing</dd></div>
+          <div><dt>Right-click</dt><dd>thrust, or stab down at a fallen enemy</dd></div>
+          <div><dt>W A S D</dt><dd>move</dd></div>
+          <div><dt>Shift</dt><dd>sprint</dd></div>
+          <div><dt>Space</dt><dd>jump</dd></div>
+          <div><dt>C</dt><dd>crouch, hold to sit</dd></div>
+          <div><dt>E</dt><dd>take a fallen weapon</dd></div>
+          <div><dt>V</dt><dd>change view</dd></div>
+          <div><dt>R</dt><dd>restart</dd></div>
+          <div><dt>Esc</dt><dd>pause</dd></div>
+        </dl>
+        <button type="button" id="hideKeys" class="ghost">Close</button>
+      </dialog>
+    </div>
+
+    <div id="pause" class="overlay hidden">
+      <div class="panel">
+        <h2>Paused</h2>
+        <dl class="keys">
+          <div><dt>Mouse</dt><dd>swing</dd></div>
+          <div><dt>Right-click</dt><dd>thrust, or stab down at a fallen enemy</dd></div>
+          <div><dt>W A S D</dt><dd>move</dd></div>
+          <div><dt>Shift</dt><dd>sprint</dd></div>
+          <div><dt>Space</dt><dd>jump</dd></div>
+          <div><dt>C</dt><dd>crouch, hold to sit</dd></div>
+          <div><dt>E</dt><dd>take a fallen weapon</dd></div>
+          <div><dt>V</dt><dd>change view</dd></div>
+          <div><dt>R</dt><dd>restart</dd></div>
+          <div><dt>Esc</dt><dd>pause</dd></div>
+        </dl>
+        <div class="pause-actions">
+          <button id="resumeBtn" class="ghost">Resume</button>
+          <button id="restartBtn" class="ghost">Restart</button>
+          <button id="toMenu" class="ghost">Back to the menu</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="loading" class="overlay">
+      <div class="load-panel">
+        <svg class="load-title" viewBox="0 0 292 192" role="img" aria-label="Wager of Battle"><use href="#wordmark" /></svg>
+        <div class="load-bar"><span></span></div>
+        <p id="loadingStatus">Forging steel…</p>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
