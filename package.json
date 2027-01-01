@@ -1,8 +1,8 @@
 {
-  "name": "wager-of-battle",
+  "name": "all-comers",
   "version": "0.1.0",
   "private": true,
-  "description": "Physics-driven medieval duel in the browser",
+  "description": "Physics-driven ring fights in the browser",
   "type": "module",
   "scripts": {
     "dev": "vite",
