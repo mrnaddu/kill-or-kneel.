@@ -1,4 +1,5 @@
 import { clamp } from './maths';
+import { recall, remember } from './storage';
 
 /** Render settings from best to fastest; the game steps down until it holds ~60 fps. `soft` (shadow edges), `ao`, `fog` and `dof` are samples per pixel; `mirror` redraws puddle reflections every n-th frame. */
 export const QUALITY = [
@@ -8,7 +9,6 @@ export const QUALITY = [
   { scale: 0.75, samples: 2, bloom: false, shadow: 2048, soft: 4, ao: 8, fog: 8, dof: 8, mirror: 3, blur: true },
   { scale: 0.65, samples: 2, bloom: false, shadow: 1024, soft: 1, ao: 8, fog: 8, dof: 0, mirror: 0, blur: true },
 ] as const;
-const QUALITY_KEY = 'steelbound.quality';
 /** Average frame time (ms) above which quality drops. */
 const SLOW_FRAME = 19.5;
 /** The same over a longer stretch: just missing 60 fps the whole time is felt as judder. */
@@ -17,21 +17,12 @@ const STEADY_COUNT = 300;
 
 /** The level to start at: where it settled last time. Once a day one level higher, so a one-off slowdown doesn't stick forever. */
 export function savedQuality() {
-  let saved = 0, lift = 0;
-  try {
-    saved = Number(localStorage.getItem(QUALITY_KEY)) || 0;
-    const today = new Date().toDateString();
-    if (localStorage.getItem(QUALITY_KEY + '.tried') !== today) lift = 1;
-    localStorage.setItem(QUALITY_KEY + '.tried', today);
-  } catch { /* storage blocked */ }
-  return clamp(Math.floor(saved) - lift, 0, QUALITY.length - 1);
+  const today = new Date().toDateString(), lift = recall('quality.tried') === today ? 0 : 1;
+  remember('quality.tried', today);
+  return clamp(Math.floor(Number(recall('quality')) || 0) - lift, 0, QUALITY.length - 1);
 }
 
-export function saveQuality(level: number) {
-  try {
-    localStorage.setItem(QUALITY_KEY, String(level));
-  } catch { /* storage blocked */ }
-}
+export const saveQuality = (level: number) => remember('quality', String(level));
 
 /** Watches how long frames take and says when this machine cannot keep up. */
 export class FrameWatch {

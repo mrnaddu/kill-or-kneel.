@@ -16,7 +16,8 @@ const X = new V(1, 0, 0), FRONT = new V(0, 0, -1);
 
 /**
  * `box`: up on its hind legs, one paw after the other. `tug`: takes hold of a leg and drags. `charge`: runs them down, or
- * stops short and slams. `seize`: what a leap ends in, claws in their shoulders and teeth in an arm or the neck, bearing them down. `maul`: stands over somebody on the ground and bites. `dodge`: springs out of reach.
+ * stops short and slams. `seize`: what a leap ends in, claws in their shoulders and teeth in an arm or the neck, bearing them
+ * down. `maul`: stands over somebody on the ground and bites. `dodge`: springs out of reach.
  */
 export type Act = 'swipe' | 'box' | 'bite' | 'tug' | 'pounce' | 'charge' | 'seize' | 'slam' | 'maul' | 'dodge' | 'roar' | 'hurt';
 /** When each paw starts its blow while boxing. */
@@ -34,11 +35,32 @@ interface Order {
   /** 0 upright, 1 belly to the ground. */
   low: number;
 }
+/** What a move asks of the body; it gets there smoothly. */
+interface Stance {
+  /** Metres a second (below 0: carried along by its own weight), which way, and whether backwards (-1). */
+  speed: number; heading: number; along: number;
+  /** How freely it can change direction, and how quickly it changes speed. */
+  turns: number; quick: number;
+  /** Belly to the ground, up on the hind legs, thrown forward, and chest down: 0 to 1 or so. */
+  low: number; rear: number; lunge: number; bow: number;
+  /** Head stretched out to bite, and jaws apart. */
+  reach: number; open: number;
+}
+/** One step of a move. */
+interface Moment {
+  act: NonNullable<Beast['act']>;
+  /** Seconds into it now and a step ago; `at` is true in the one step that passes that time. */
+  t: number; before: number; dt: number; at: (when: number) => boolean;
+  target: Being | null;
+  /** Which way the target is, and how far. */
+  toward: number; gap: number;
+  s: Stance;
+}
 interface Nature { name: string; hp: number; weight: number; walk: number; run: number; stride: number; claw: number; bite: number; pounce: number;
   /** Chest to chest when its head is right up against them. */
   gap: number;
 }
-export const NATURE: Record<BeastKind, Nature> = {
+const NATURE: Record<BeastKind, Nature> = {
   tiger: { name: 'Tiger', hp: 270, weight: 2.6, walk: 1.15, run: 5.2, stride: 1, claw: 17, bite: 18, pounce: 11, gap: 1.18 },
   wolf: { name: 'Wolf', hp: 150, weight: 1.2, walk: 1.25, run: 5.4, stride: 0.82, claw: 0, bite: 14, pounce: 10, gap: 0.84 },
   bear: { name: 'Bear', hp: 340, weight: 4, walk: 1, run: 4, stride: 1, claw: 20, bite: 20, pounce: 14, gap: 1.22 },
@@ -382,6 +404,237 @@ export class Beast {
   }
 
   /** Over the ground: speed, turning, leaping, and keeping out of other bodies and the fence. */
+  /** One moment of each thing it can do: what that asks of its feet and body, and the blows that land. */
+  private readonly moves: Record<Act, (m: Moment) => void> = {
+    swipe: ({ act, t, at, target, gap, s }) => {
+      const n = this.nature;
+      s.speed = t < 0.34 ? clamp((gap - n.gap) * 6, 0, 3.4) : 0;
+      s.rear = curve([[0, 0], [0.2, 0.3], [0.36, 0.12], [0.6, 0]], t);
+      s.open = curve([[0, 0.1], [0.15, 0.75], [0.45, 0.6], [0.7, 0.1]], t);
+      s.lunge = curve([[0.12, -0.05], [0.3, 0.16], [0.6, 0]], t);
+      if (at(LANDS)) this.strike('claw', target, n.gap + 0.45, act.side);
+      if (t > 0.66) this.act = null;
+    },
+    box: ({ act, t, at, target, gap, s }) => {
+      const n = this.nature;
+      // Up on its hind legs, stepping into them behind each paw.
+      const starts = BOXING[this.kind], end = starts[starts.length - 1] + 0.5, tall = this.kind === 'bear' ? 0.86 : 0.6;
+      s.speed = t < end ? clamp((gap - n.gap + 0.1) * 5, 0, 1.8) : 0;
+      s.rear = curve([[0, 0], [0.26, tall], [end, tall], [end + 0.32, 0]], t);
+      s.open = 0.75 - 0.5 * smooth(end, end + 0.3, t);
+      starts.forEach((from, i) => {
+        s.lunge += curve([[0.1, 0], [LANDS, 0.24], [0.5, 0]], t - from);
+        if (!at(from + LANDS)) return;
+        this.strike('claw', target, n.gap + 0.5, i % 2 ? -act.side as -1 | 1 : act.side, this.kind === 'bear' ? 0.55 : 0.8);
+        if (target) act.at = this.aim('box', target);
+        if (i === 1) this.onCry?.('snarl', 1);
+      });
+      if (t > end + 0.4) this.act = null;
+    },
+    tug: ({ act, t, dt, at, target, gap, s }) => {
+      const n = this.nature;
+      const down = !!target && target.state === 'down';
+      if (!act.hit) {
+        s.speed = t < 0.3 ? clamp((gap - n.gap + (down ? 0.35 : 0.1)) * 8, 0, 4) : 0;
+        s.reach = curve([[0.06, 0], [0.22, 1], [0.32, 1], [0.5, 0]], t);
+        s.bow = s.reach * 0.9;
+        s.open = curve([[0, 0.2], [0.18, 1], [0.27, 0.1]], t);
+        if (at(0.25)) act.hit = !!this.strike('bite', target, n.gap + 0.55, act.side, 0.7);
+        if (t > 0.5) this.act = null;
+      } else { // teeth in: backs off with it, head going from side to side
+        const pull = t - 0.25;
+        s.speed = clamp((n.gap + 0.12 - gap) * 7, 0, 1.6); // no further than its teeth reach
+        s.along = -1;
+        s.reach = 1;
+        s.bow = 1;
+        s.low = 0.5;
+        s.open = 0.14;
+        if (act.at && target) {
+          c.subVectors(this.at, tv(act.at.body.translation(), d)).setY(0).normalize();
+          const side = sin(pull * 24) * 0.6, force = 700 * n.weight * dt;
+          act.at.body.applyImpulse({ x: (c.x - c.z * side) * force, y: 0.25 * force, z: (c.z + c.x * side) * force }, true);
+          target.parts.pelvis.body.applyImpulse({ x: c.x * force * 0.3, y: 0, z: c.z * force * 0.3 }, true);
+        }
+        for (const when of [0.62, 0.98]) if (at(when)) this.strike('bite', target, n.gap + 1.1, act.side, 0.4);
+        if (at(0.4)) this.onCry?.('growl', 1);
+        if (t > 1.3 || gap > n.gap + 0.6) this.act = null;
+      }
+    },
+    maul: ({ act, t, at, target, gap, s }) => {
+      const n = this.nature;
+      // Astride somebody on the ground, a paw on them, biting until it has had enough or is made to let go.
+      s.speed = clamp((gap - n.gap * 0.62) * 6, 0, 2.6);
+      s.bow = curve([[0, 0], [0.25, 1], [1.6, 1], [1.85, 0]], t);
+      s.low = 0.35;
+      s.reach = s.open = 0.12;
+      for (const from of [0.18, 0.68, 1.18]) {
+        s.reach = max(s.reach, curve([[0, 0], [0.18, 1], [0.32, 1], [0.48, 0.35]], t - from));
+        s.open = max(s.open, curve([[0, 0.3], [0.16, 1], [0.24, 0.1]], t - from));
+        if (!at(from + 0.22)) continue;
+        const held = this.strike('bite', target, n.gap + 0.4, act.side, 0.5);
+        if (held && target && !target.beast && target.state === 'down') target.knockDown(0.55);
+        if (from > 0.2) this.onCry?.('snarl', 0.8);
+      }
+      if (t > 1.9 || !target || target.state !== 'down') this.act = null;
+    },
+    charge: ({ act, t, before, dt, at, target, toward, gap, s }) => {
+      const n = this.nature;
+      // Straight at them. It cannot turn once it is close: step aside and it goes past.
+      const start = 0.5;
+      s.low = 0.25;
+      if (t < start) {
+        s.speed = 0;
+        s.open = 0.6;
+        if (at(0.14) || at(0.34)) this.onStep?.(this.at.x - sin(this.yaw) * 0.3, this.at.z - cos(this.yaw) * 0.3, 0.8);
+        act.way = toward;
+      } else {
+        if (before < start) this.onCry?.('lunge', 1);
+        const off = turn(act.way, toward);
+        if (gap > 1.9 && abs(off) < 1) act.way += off * expDamp(3.5, dt);
+        s.heading = act.way;
+        s.speed = act.hit ? 1.2 : n.run * 1.2;
+        s.quick = 5;
+        s.turns = 0.5;
+        s.open = 0.9;
+        if (act.side < 0 && !act.hit && gap < n.gap + 0.9 && abs(off) < 0.6) return this.begin('slam', target);
+        if (!act.hit && gap < n.gap + 0.12 && abs(off) < 0.8) {
+          act.hit = true;
+          act.until = t + 0.45;
+          if (this.strike('pounce', target, n.gap + 0.4, act.side) && Math.random() < 0.6) return this.begin('seize', target, act.side);
+        } else if (abs(off) > 1.2 || t > start + 1.8 || hypot(this.at.x, this.at.z) > this.wall - 0.5) act.until = min(act.until, t + 0.4);
+        if (t > act.until) this.act = null;
+      }
+    },
+    seize: ({ act, t, dt, at, target, s }) => {
+      const n = this.nature;
+      // On them: it stands as high as they do, and comes down with them as they go over.
+      const lying = !!target && target.state === 'down', torso = target ? target.parts.torso.body.translation() : act.to;
+      const tall = clamp01((torso.y - 0.4) / 0.75), px = lerp(torso.x, act.to.x, 0.4), pz = lerp(torso.z, act.to.z, 0.4);
+      if (!target || target.dead) act.until = min(act.until, t + 0.3);
+      else act.until = lying ? 2.1 : 1.5;
+      const off = hypot(px - this.at.x, pz - this.at.z) - n.gap * lerp(0.64, 0.42, tall);
+      s.heading = atan2(this.at.x - px, this.at.z - pz);
+      s.speed = min(4.5, abs(off) * 8);
+      s.along = off < 0 ? -1 : 1;
+      const hold = this.grip;
+      s.rear = 0.7 * tall * hold;
+      s.bow = 0.9 * (1 - tall) * hold;
+      s.low = 0.3 * (1 - tall);
+      s.reach = hold;
+      s.open = 0.16;
+      for (const [i, when] of [0.14, 0.78, 1.4].entries()) {
+        if (i) s.reach = min(s.reach, curve([[-0.24, 1], [-0.12, 0.45], [0, 1]], t - when)); // lets go only to bite again
+        s.open = max(s.open, curve([[-0.16, 0.16], [-0.06, 1], [0, 0.9], [0.05, 0.12]], t - when));
+        if (i && at(when - 0.24) && target) act.at = this.aim('seize', target);
+        if (!at(when)) continue;
+        act.hit = this.strike('bite', target, n.gap + 1.2, act.side, i ? 0.3 : 0.5);
+        if (lying && target && !target.beast) target.knockDown(0.6);
+        if (i) this.onCry?.('snarl', 1);
+      }
+      if (at(0.05) && target) { // the claws go in first
+        const teeth = act.at;
+        act.at = target.parts.torso;
+        this.strike('claw', target, n.gap + 1.2, act.side, 0.25);
+        act.at = teeth;
+      }
+      if (act.hit && act.at && target && s.reach > 0.7) { // what it has in its teeth goes where its head goes
+        const force = 420 * sqrt(n.weight) * dt, shake = sin(t * 23), held = act.at.body;
+        c.subVectors(this.mouth(c), tv(held.translation(), d)).multiplyScalar(5).clampLength(0, 1);
+        held.applyImpulse({ x: (c.x + cos(this.yaw) * shake * 0.6) * force, y: (c.y - (lying ? 0 : 0.5)) * force, z: (c.z - sin(this.yaw) * shake * 0.6) * force }, true);
+      }
+      if (t >= act.until) this.act = null;
+    },
+    // away and to one side, eyes still on them
+    dodge: ({ act, t, before, toward, s }) => {
+      const n = this.nature;
+      if (before === 0) {
+        c.set(sin(toward), 0, cos(toward));
+        this.vel.set(c.x * 0.75 + c.z * act.side * 0.8, 0, c.z * 0.75 - c.x * act.side * 0.8).multiplyScalar(4.4 * n.stride);
+      }
+      s.speed = t < 0.3 ? -1 : 0;
+      s.low = 0.65;
+      s.open = 0.4;
+      if (t > 0.48) this.act = null;
+    },
+    bite: ({ act, t, at, target, gap, s }) => {
+      const n = this.nature;
+      const down = !!target && target.state === 'down';
+      s.speed = t < 0.3 ? clamp((gap - n.gap + (down ? 0.3 : 0)) * 7, 0, 3.6) : 0;
+      s.reach = curve([[0.08, 0], [0.24, 1], [0.36, 1], [0.6, 0]], t);
+      s.lunge = curve([[0, 0], [0.12, -0.08], [0.26, 0.2], [0.58, 0]], t);
+      s.bow = down ? s.reach : s.reach * 0.25;
+      s.open = curve([[0, 0.1], [0.18, 0.95], [0.25, 0.9], [0.29, 0.12], [0.5, 0.2]], t);
+      if (at(0.27)) this.strike('bite', target, n.gap + 0.5, act.side);
+      if (t > 0.6) this.act = null;
+    },
+    pounce: ({ act, t, before, target, gap, s }) => {
+      const n = this.nature;
+      const crouch = CROUCH, T = LEAP;
+      if (t < crouch) {
+        s.speed = 0;
+        s.low = 1;
+        s.lunge = -0.12 * smooth(0, 0.3, t);
+        s.open = 0.35;
+      } else if (t < crouch + T) {
+        if (before < crouch) { // away: at where they will be, unless they get out of the way
+          const p = target ? target.parts.pelvis.body.translation() : act.to, v = target ? target.pelvisVelPre : this.vel;
+          c.set(p.x + v.x * 0.22 - this.at.x, 0, p.z + v.z * 0.22 - this.at.z);
+          const far = clamp(c.length() - n.gap * 0.6, 0.8, 3.9);
+          this.vel.copy(c.normalize().multiplyScalar(far / T));
+          this.onCry?.('lunge', 1);
+        }
+        const u = (t - crouch) / T;
+        this.high = 4 * u * (1 - u) * ((this.kind === 'bear' ? 0.16 : 0.4) * n.stride);
+        s.speed = -1;
+        s.low = 0;
+        s.rear = curve([[0, 0.3], [0.35, 0.22], [1, -0.12]], u);
+        s.open = 0.95;
+        if (!act.hit && u > 0.35 && target && gap < n.gap + 0.1) {
+          act.hit = true;
+          this.vel.multiplyScalar(0.45);
+          if (this.strike('pounce', target, n.gap + 0.3, act.side)) return this.begin('seize', target, act.side);
+        }
+      } else {
+        if (before < crouch + T) {
+          this.high = 0;
+          this.onStep?.(this.at.x, this.at.z, 1);
+          this.vel.multiplyScalar(0.5);
+        }
+        this.high = 0;
+        s.speed = 0;
+        s.low = curve([[0, 0.8], [0.3, 0.1]], t - crouch - T);
+        if (t > crouch + T + 0.32) this.act = null;
+      }
+    },
+    slam: ({ act, t, at, target, gap, s }) => {
+      const n = this.nature;
+      s.speed = t < 0.5 ? clamp((gap - n.gap - 0.05) * 4, 0, 1.6) : 0;
+      s.rear = curve([[0, 0], [0.5, 1], [0.8, 1.02], [1.0, 0.05], [1.4, 0]], t);
+      s.lunge = curve([[0.75, 0], [0.98, 0.35], [1.4, 0]], t);
+      s.open = curve([[0, 0.2], [0.4, 0.9], [1, 0.7], [1.3, 0.1]], t);
+      if (at(0.5)) this.onCry?.('lunge', 0.9);
+      if (at(0.93)) this.strike('claw', target, n.gap + 0.55, act.side);
+      if (at(1.0)) this.onStep?.(this.at.x, this.at.z, 1);
+      if (t > 1.45) this.act = null;
+    },
+    roar: ({ t, s }) => {
+      s.speed = 0;
+      s.rear = this.kind === 'bear' ? curve([[0, 0], [0.6, 0.95], [1.5, 0.95], [2.1, 0]], t) : 0;
+      s.low = 0.15;
+      // A howl comes out of a nearly closed mouth held to the sky.
+      s.open = this.kind === 'wolf' ? curve([[0, 0.1], [0.4, 0.38], [2, 0.34], [2.4, 0.05]], t) : curve([[0, 0.1], [0.25, 1], [1.2, 0.95], [1.5, 0.1]], t) + 0.05 * sin(t * 50) * (t < 1.2 ? 1 : 0);
+      if (t > { tiger: 1.8, wolf: 2.5, bear: 2.3 }[this.kind]) this.act = null;
+    },
+    // hurt: springs back
+    hurt: ({ t, s }) => {
+      s.speed = curve([[0, 2.6], [0.4, 0.5], [0.55, 0]], t);
+      s.along = -1;
+      s.low = 0.35;
+      s.open = 0.7;
+      if (t > 0.6) this.act = null;
+    },
+  };
+
   private move(dt: number, target: Being | null) {
     const o = this.order, n = this.nature, act = this.act, was = b.copy(this.at).clone();
     this.breath += dt * (1.6 + this.pace * 0.5 + (1 - this.hp / this.maxHp) * 2);
@@ -392,232 +645,26 @@ export class Beast {
       o.square = go <= 0.1;
       o.low = 0.12;
     }
-    let speed = o.speed, heading = o.heading, low = o.low, quick = 3.2;
     const toward = target ? atan2(this.at.x - target.parts.pelvis.body.translation().x, this.at.z - target.parts.pelvis.body.translation().z) : this.yaw;
     const gap = target ? this.distanceTo(target) : 9;
-    if (o.square && target) heading = toward;
-    let along = 1; // -1 backs away
-    let turns = 1; // how freely it can still change direction
-    let rear = 0, lunge = 0, bow = 0, open = 0.06 + 0.04 * sin(this.breath), reach = 0;
+    const s: Stance = { speed: o.speed, heading: o.square && target ? toward : o.heading, along: 1, turns: 1, quick: 3.2, low: o.low, rear: 0, lunge: 0, bow: 0, reach: 0, open: 0.06 + 0.04 * sin(this.breath) };
     if (act) {
       const before = act.t, t = (act.t += dt), at = (when: number) => before < when && t >= when;
-      if (act.kind !== 'pounce' || !this.flying) heading = toward;
+      if (act.kind !== 'pounce' || !this.flying) s.heading = toward;
       if (act.at && act.kind !== 'roar') act.to.lerp(tv(act.at.body.translation(), c), expDamp(16, dt));
-      if (act.kind === 'swipe') {
-        speed = t < 0.34 ? clamp((gap - n.gap) * 6, 0, 3.4) : 0;
-        rear = curve([[0, 0], [0.2, 0.3], [0.36, 0.12], [0.6, 0]], t);
-        open = curve([[0, 0.1], [0.15, 0.75], [0.45, 0.6], [0.7, 0.1]], t);
-        lunge = curve([[0.12, -0.05], [0.3, 0.16], [0.6, 0]], t);
-        if (at(LANDS)) this.strike('claw', target, n.gap + 0.45, act.side);
-        if (t > 0.66) this.act = null;
-      } else if (act.kind === 'box') {
-        // Up on its hind legs, stepping into them behind each paw.
-        const starts = BOXING[this.kind], end = starts[starts.length - 1] + 0.5, tall = this.kind === 'bear' ? 0.86 : 0.6;
-        speed = t < end ? clamp((gap - n.gap + 0.1) * 5, 0, 1.8) : 0;
-        rear = curve([[0, 0], [0.26, tall], [end, tall], [end + 0.32, 0]], t);
-        open = 0.75 - 0.5 * smooth(end, end + 0.3, t);
-        starts.forEach((from, i) => {
-          lunge += curve([[0.1, 0], [LANDS, 0.24], [0.5, 0]], t - from);
-          if (!at(from + LANDS)) return;
-          this.strike('claw', target, n.gap + 0.5, i % 2 ? -act.side as -1 | 1 : act.side, this.kind === 'bear' ? 0.55 : 0.8);
-          if (target) act.at = this.aim('box', target);
-          if (i === 1) this.onCry?.('snarl', 1);
-        });
-        if (t > end + 0.4) this.act = null;
-      } else if (act.kind === 'tug') {
-        const down = !!target && target.state === 'down';
-        if (!act.hit) {
-          speed = t < 0.3 ? clamp((gap - n.gap + (down ? 0.35 : 0.1)) * 8, 0, 4) : 0;
-          reach = curve([[0.06, 0], [0.22, 1], [0.32, 1], [0.5, 0]], t);
-          bow = reach * 0.9;
-          open = curve([[0, 0.2], [0.18, 1], [0.27, 0.1]], t);
-          if (at(0.25)) act.hit = !!this.strike('bite', target, n.gap + 0.55, act.side, 0.7);
-          if (t > 0.5) this.act = null;
-        } else { // teeth in: backs off with it, head going from side to side
-          const pull = t - 0.25;
-          speed = clamp((n.gap + 0.12 - gap) * 7, 0, 1.6); // no further than its teeth reach
-          along = -1;
-          reach = 1;
-          bow = 1;
-          low = 0.5;
-          open = 0.14;
-          if (act.at && target) {
-            c.subVectors(this.at, tv(act.at.body.translation(), d)).setY(0).normalize();
-            const side = sin(pull * 24) * 0.6, force = 700 * n.weight * dt;
-            act.at.body.applyImpulse({ x: (c.x - c.z * side) * force, y: 0.25 * force, z: (c.z + c.x * side) * force }, true);
-            target.parts.pelvis.body.applyImpulse({ x: c.x * force * 0.3, y: 0, z: c.z * force * 0.3 }, true);
-          }
-          for (const when of [0.62, 0.98]) if (at(when)) this.strike('bite', target, n.gap + 1.1, act.side, 0.4);
-          if (at(0.4)) this.onCry?.('growl', 1);
-          if (t > 1.3 || gap > n.gap + 0.6) this.act = null;
-        }
-      } else if (act.kind === 'maul') {
-        // Astride somebody on the ground, a paw on them, biting until it has had enough or is made to let go.
-        speed = clamp((gap - n.gap * 0.62) * 6, 0, 2.6);
-        bow = curve([[0, 0], [0.25, 1], [1.6, 1], [1.85, 0]], t);
-        low = 0.35;
-        reach = open = 0.12;
-        for (const from of [0.18, 0.68, 1.18]) {
-          reach = max(reach, curve([[0, 0], [0.18, 1], [0.32, 1], [0.48, 0.35]], t - from));
-          open = max(open, curve([[0, 0.3], [0.16, 1], [0.24, 0.1]], t - from));
-          if (!at(from + 0.22)) continue;
-          const held = this.strike('bite', target, n.gap + 0.4, act.side, 0.5);
-          if (held && target && !target.beast && target.state === 'down') target.knockDown(0.55);
-          if (from > 0.2) this.onCry?.('snarl', 0.8);
-        }
-        if (t > 1.9 || !target || target.state !== 'down') this.act = null;
-      } else if (act.kind === 'charge') {
-        // Straight at them. It cannot turn once it is close: step aside and it goes past.
-        const start = 0.5;
-        low = 0.25;
-        if (t < start) {
-          speed = 0;
-          open = 0.6;
-          if (at(0.14) || at(0.34)) this.onStep?.(this.at.x - sin(this.yaw) * 0.3, this.at.z - cos(this.yaw) * 0.3, 0.8);
-          act.way = toward;
-        } else {
-          if (before < start) this.onCry?.('lunge', 1);
-          const off = turn(act.way, toward);
-          if (gap > 1.9 && abs(off) < 1) act.way += off * expDamp(3.5, dt);
-          heading = act.way;
-          speed = act.hit ? 1.2 : n.run * 1.2;
-          quick = 5;
-          turns = 0.5;
-          open = 0.9;
-          if (act.side < 0 && !act.hit && gap < n.gap + 0.9 && abs(off) < 0.6) return this.begin('slam', target);
-          if (!act.hit && gap < n.gap + 0.12 && abs(off) < 0.8) {
-            act.hit = true;
-            act.until = t + 0.45;
-            if (this.strike('pounce', target, n.gap + 0.4, act.side) && Math.random() < 0.6) return this.begin('seize', target, act.side);
-          } else if (abs(off) > 1.2 || t > start + 1.8 || hypot(this.at.x, this.at.z) > this.wall - 0.5) act.until = min(act.until, t + 0.4);
-          if (t > act.until) this.act = null;
-        }
-      } else if (act.kind === 'seize') {
-        // On them: it stands as high as they do, and comes down with them as they go over.
-        const lying = !!target && target.state === 'down', torso = target ? target.parts.torso.body.translation() : act.to;
-        const tall = clamp01((torso.y - 0.4) / 0.75), px = lerp(torso.x, act.to.x, 0.4), pz = lerp(torso.z, act.to.z, 0.4);
-        if (!target || target.dead) act.until = min(act.until, t + 0.3);
-        else act.until = lying ? 2.1 : 1.5;
-        const off = hypot(px - this.at.x, pz - this.at.z) - n.gap * lerp(0.64, 0.42, tall);
-        heading = atan2(this.at.x - px, this.at.z - pz);
-        speed = min(4.5, abs(off) * 8);
-        along = off < 0 ? -1 : 1;
-        const hold = this.grip;
-        rear = 0.7 * tall * hold;
-        bow = 0.9 * (1 - tall) * hold;
-        low = 0.3 * (1 - tall);
-        reach = hold;
-        open = 0.16;
-        for (const [i, when] of [0.14, 0.78, 1.4].entries()) {
-          if (i) reach = min(reach, curve([[-0.24, 1], [-0.12, 0.45], [0, 1]], t - when)); // lets go only to bite again
-          open = max(open, curve([[-0.16, 0.16], [-0.06, 1], [0, 0.9], [0.05, 0.12]], t - when));
-          if (i && at(when - 0.24) && target) act.at = this.aim('seize', target);
-          if (!at(when)) continue;
-          act.hit = this.strike('bite', target, n.gap + 1.2, act.side, i ? 0.3 : 0.5);
-          if (lying && target && !target.beast) target.knockDown(0.6);
-          if (i) this.onCry?.('snarl', 1);
-        }
-        if (at(0.05) && target) { // the claws go in first
-          const teeth = act.at;
-          act.at = target.parts.torso;
-          this.strike('claw', target, n.gap + 1.2, act.side, 0.25);
-          act.at = teeth;
-        }
-        if (act.hit && act.at && target && reach > 0.7) { // what it has in its teeth goes where its head goes
-          const force = 420 * sqrt(n.weight) * dt, shake = sin(t * 23), held = act.at.body;
-          c.subVectors(this.mouth(c), tv(held.translation(), d)).multiplyScalar(5).clampLength(0, 1);
-          held.applyImpulse({ x: (c.x + cos(this.yaw) * shake * 0.6) * force, y: (c.y - (lying ? 0 : 0.5)) * force, z: (c.z - sin(this.yaw) * shake * 0.6) * force }, true);
-        }
-        if (t >= act.until) this.act = null;
-      } else if (act.kind === 'dodge') { // away and to one side, eyes still on them
-        if (before === 0) {
-          c.set(sin(toward), 0, cos(toward));
-          this.vel.set(c.x * 0.75 + c.z * act.side * 0.8, 0, c.z * 0.75 - c.x * act.side * 0.8).multiplyScalar(4.4 * n.stride);
-        }
-        speed = t < 0.3 ? -1 : 0;
-        low = 0.65;
-        open = 0.4;
-        if (t > 0.48) this.act = null;
-      } else if (act.kind === 'bite') {
-        const down = !!target && target.state === 'down';
-        speed = t < 0.3 ? clamp((gap - n.gap + (down ? 0.3 : 0)) * 7, 0, 3.6) : 0;
-        reach = curve([[0.08, 0], [0.24, 1], [0.36, 1], [0.6, 0]], t);
-        lunge = curve([[0, 0], [0.12, -0.08], [0.26, 0.2], [0.58, 0]], t);
-        bow = down ? reach : reach * 0.25;
-        open = curve([[0, 0.1], [0.18, 0.95], [0.25, 0.9], [0.29, 0.12], [0.5, 0.2]], t);
-        if (at(0.27)) this.strike('bite', target, n.gap + 0.5, act.side);
-        if (t > 0.6) this.act = null;
-      } else if (act.kind === 'pounce') {
-        const crouch = CROUCH, T = LEAP;
-        if (t < crouch) {
-          speed = 0;
-          low = 1;
-          lunge = -0.12 * smooth(0, 0.3, t);
-          open = 0.35;
-        } else if (t < crouch + T) {
-          if (before < crouch) { // away: at where they will be, unless they get out of the way
-            const p = target ? target.parts.pelvis.body.translation() : act.to, v = target ? target.pelvisVelPre : this.vel;
-            c.set(p.x + v.x * 0.22 - this.at.x, 0, p.z + v.z * 0.22 - this.at.z);
-            const far = clamp(c.length() - n.gap * 0.6, 0.8, 3.9);
-            this.vel.copy(c.normalize().multiplyScalar(far / T));
-            this.onCry?.('lunge', 1);
-          }
-          const u = (t - crouch) / T;
-          this.high = 4 * u * (1 - u) * ((this.kind === 'bear' ? 0.16 : 0.4) * n.stride);
-          speed = -1;
-          low = 0;
-          rear = curve([[0, 0.3], [0.35, 0.22], [1, -0.12]], u);
-          open = 0.95;
-          if (!act.hit && u > 0.35 && target && gap < n.gap + 0.1) {
-            act.hit = true;
-            this.vel.multiplyScalar(0.45);
-            if (this.strike('pounce', target, n.gap + 0.3, act.side)) return this.begin('seize', target, act.side);
-          }
-        } else {
-          if (before < crouch + T) {
-            this.high = 0;
-            this.onStep?.(this.at.x, this.at.z, 1);
-            this.vel.multiplyScalar(0.5);
-          }
-          this.high = 0;
-          speed = 0;
-          low = curve([[0, 0.8], [0.3, 0.1]], t - crouch - T);
-          if (t > crouch + T + 0.32) this.act = null;
-        }
-      } else if (act.kind === 'slam') {
-        speed = t < 0.5 ? clamp((gap - n.gap - 0.05) * 4, 0, 1.6) : 0;
-        rear = curve([[0, 0], [0.5, 1], [0.8, 1.02], [1.0, 0.05], [1.4, 0]], t);
-        lunge = curve([[0.75, 0], [0.98, 0.35], [1.4, 0]], t);
-        open = curve([[0, 0.2], [0.4, 0.9], [1, 0.7], [1.3, 0.1]], t);
-        if (at(0.5)) this.onCry?.('lunge', 0.9);
-        if (at(0.93)) this.strike('claw', target, n.gap + 0.55, act.side);
-        if (at(1.0)) this.onStep?.(this.at.x, this.at.z, 1);
-        if (t > 1.45) this.act = null;
-      } else if (act.kind === 'roar') {
-        speed = 0;
-        rear = this.kind === 'bear' ? curve([[0, 0], [0.6, 0.95], [1.5, 0.95], [2.1, 0]], t) : 0;
-        low = 0.15;
-        // A howl comes out of a nearly closed mouth held to the sky.
-        open = this.kind === 'wolf' ? curve([[0, 0.1], [0.4, 0.38], [2, 0.34], [2.4, 0.05]], t) : curve([[0, 0.1], [0.25, 1], [1.2, 0.95], [1.5, 0.1]], t) + 0.05 * sin(t * 50) * (t < 1.2 ? 1 : 0);
-        if (t > { tiger: 1.8, wolf: 2.5, bear: 2.3 }[this.kind]) this.act = null;
-      } else { // hurt: springs back
-        speed = curve([[0, 2.6], [0.4, 0.5], [0.55, 0]], t);
-        along = -1;
-        low = 0.35;
-        open = 0.7;
-        if (t > 0.6) this.act = null;
-      }
+      this.moves[act.kind]({ act, t, before, dt, at, target, toward, gap, s });
+      if (this.act && this.act !== act) return; // it went straight into another move
     }
-    const lame = this.limbs.reduce((s, l) => s + l.lame, 0);
-    if (speed >= 0) {
-      speed *= 1 - 0.35 * min(1, lame);
-      const off = turn(this.yaw, heading), most = (speed > 2.5 ? 2.6 : 3) * turns;
+    const lame = this.limbs.reduce((sum, l) => sum + l.lame, 0);
+    if (s.speed >= 0) {
+      s.speed *= 1 - 0.35 * min(1, lame);
+      const off = turn(this.yaw, s.heading), most = (s.speed > 2.5 ? 2.6 : 3) * s.turns;
       this.yawVel += (clamp(off * 5, -most, most) - this.yawVel) * expDamp(9, dt);
       // Goes where it points: slows for a sharp turn.
-      const go = along * speed * max(along < 0 ? 1 : 0.15, cos(clamp(off, -1.5, 1.5)));
-      if (act && act.kind !== 'charge') quick = 11;
+      const go = s.along * s.speed * max(s.along < 0 ? 1 : 0.15, cos(clamp(off, -1.5, 1.5)));
+      if (act && act.kind !== 'charge') s.quick = 11;
       c.set(-sin(this.yaw) * go, 0, -cos(this.yaw) * go);
-      this.vel.lerp(c, expDamp(quick, dt));
+      this.vel.lerp(c, expDamp(s.quick, dt));
     } else this.yawVel *= 1 - expDamp(6, dt);
     this.yaw += this.yawVel * dt;
     this.qYaw.setFromAxisAngle(UP, this.yaw);
@@ -640,12 +687,12 @@ export class Beast {
     this.pace = this.pelvisVelPre.length();
 
     const k = (rate: number) => expDamp(rate, dt), fast = act ? 18 : 5;
-    this.low += (low - this.low) * k(act ? 9 : 4);
-    this.rear += (rear - this.rear) * k(20);
-    this.lunge += (lunge - this.lunge) * k(24);
-    this.bow += (bow - this.bow) * k(16);
-    this.reach += (reach - this.reach) * k(24);
-    this.jawWant = open;
+    this.low += (s.low - this.low) * k(act ? 9 : 4);
+    this.rear += (s.rear - this.rear) * k(20);
+    this.lunge += (s.lunge - this.lunge) * k(24);
+    this.bow += (s.bow - this.bow) * k(16);
+    this.reach += (s.reach - this.reach) * k(24);
+    this.jawWant = s.open;
     this.jaw += (this.jawWant - this.jaw) * k(26);
     this.look(target, k(fast), act);
     this.walk(dt);
@@ -702,9 +749,9 @@ export class Beast {
       }
       l.step += dt / (T * swing);
       const s = min(1, l.step), ahead = T * (1 - swing) * 0.5 + (1 - s) * T * swing;
-      d.copy(home).addScaledVector(v, min(ahead, 0.5)).addScaledVector(e.set(-l.home.z * 0, 0, 0), 0);
+      d.copy(home).addScaledVector(v, min(ahead, 0.5));
       l.at.lerpVectors(l.from, d, smooth(0, 1, s));
-      l.at.y = sin(PI * min(1, s * 1.08)) ** 1 * (0.075 + 0.05 * run + 0.02 * trot) * scale;
+      l.at.y = sin(PI * min(1, s * 1.08)) * (0.075 + 0.05 * run + 0.02 * trot) * scale;
       if (l.at.y < 0) l.at.y = 0;
       l.lift = sin(PI * s);
       l.roll = lerp(1, 0, smooth(0.35, 0.9, s));

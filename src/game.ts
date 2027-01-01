@@ -23,18 +23,18 @@ import type { Crowd } from './crowd';
 import { loadKnightAsset } from './knight';
 import { Fighter, GROUND_BIT, WALL_BIT, type ColliderInfo, type Part } from './fighter';
 import type { Loadout } from './loadout';
-import { MAPS } from './maps';
 import { MATCHES, type Match, type Opponent } from './matches';
 import { Fx } from './fx';
 import { Hud } from './hud';
 import { Input } from './input';
+import { Menu } from './menu';
 import { FrameWatch, QUALITY, saveQuality, savedQuality } from './quality';
-import { CHARACTER_LIST, foeLoadout, LOOKS, playerLoadout, ROSTER, WEAPON_LIST, type CharacterId } from './roster';
+import { CHARACTER_LIST, foeLoadout, LOOKS, playerLoadout, ROSTER } from './roster';
 import { Sfx, type Place } from './sfx';
 import { clamp, expDamp, pick, rand } from './maths';
 import { groups, tv } from './util';
 import { judge, LABEL, maul, type MaulKind } from './strike';
-import { WEAPONS, type WeaponDef, type WeaponPart } from './weapons';
+import { WEAPONS, type WeaponPart } from './weapons';
 
 type WeaponHit = Extract<ColliderInfo, { kind: 'weapon' }>;
 type PartHit = Extract<ColliderInfo, { kind: 'part' }>;
@@ -52,19 +52,7 @@ const SUN_OFFSET = SUN_DIR.clone().multiplyScalar(13.2);
 const WOODEN = /shaft|haft|grip/;
 const $ = (id: string) => document.getElementById(id)!;
 
-/** A choice on the home page, remembered between visits. */
-const saved = (key: string, list: { id: string }[]) => {
-  let id: string | null = null;
-  try { id = localStorage.getItem(`steelbound.${key}`); } catch { /* private window */ }
-  return Math.max(0, list.findIndex((x) => x.id === id));
-};
-const save = (key: string, id: string) => { try { localStorage.setItem(`steelbound.${key}`, id); } catch { /* private window */ } };
-
 const halfLength = (p: WeaponPart) => (p.shape === 'ball' ? 0 : p.size[1]);
-
-/** What there is to settle before a fight, in the order the menu lists it. */
-const TABS = ['fighter', 'weapon', 'match', 'map'] as const;
-type Tab = (typeof TABS)[number];
 
 /** What is said to have been bitten. */
 const BITTEN: Record<string, string> = { head: 'NECK', torso: 'SHOULDER', pelvis: 'HIP', upper: 'ARM', fore: 'ARM', thigh: 'LEG', shin: 'LEG', foot: 'FOOT' };
@@ -91,6 +79,7 @@ export class Game {
   private readonly sfx = new Sfx();
   private readonly hud = new Hud();
   private readonly input: Input;
+  private readonly menu: Menu;
   private world: RAPIER.World | null = null;
   private events: RAPIER.EventQueue | null = null;
   private readonly registry = new Map<number, ColliderInfo>();
@@ -101,13 +90,6 @@ export class Game {
   private foes: Being[] = [];
   private enemy: Being | null = null;
   private corpses: Being[] = [];
-  private match: Match = MATCHES[saved('match', MATCHES)];
-  private map = MAPS[saved('map', MAPS)];
-  /** What the home page shows: your fighter waiting in the pen, or who you will meet, in the ring. */
-  private view: 'pen' | 'ring' = 'pen';
-  /** Which of the menu's rows is open. */
-  private tab: Tab = 'fighter';
-  private ringAngle = 0;
   private nextRoar = 0;
 
   private mode: 'demo' | 'play' = 'demo';
@@ -126,11 +108,7 @@ export class Game {
   private bannerTimer = -1;
   private round = 0;
   private kills = 0;
-  private charIdx = 1;
-  private weapIdx = 0;
   private cameraView: 'tpp' | 'fpp' = 'tpp';
-  private playerCharacter: CharacterId = 'aldric';
-  private playerWeapon: WeaponDef = WEAPONS.longsword;
   private readonly playerHand = new THREE.Vector2(0.05, -0.1);
 
   private acc = 0;
@@ -140,9 +118,7 @@ export class Game {
   private shake = 0;
   /** How far the camera has moved out and up to look past you at an animal, 0 to 1. */
   private lookPast = 0;
-  private previewAngle = -0.22;
-  private dragging = false;
-  private dragX = 0;
+
   private last = performance.now();
   private wasLocked = false;
   private quality = 0;
@@ -183,8 +159,24 @@ export class Game {
     this.input = new Input(r.domElement);
     window.addEventListener('resize', () => this.resize());
     this.setQuality(savedQuality());
+    this.menu = new Menu({
+      showing: () => this.mode === 'demo',
+      touched: () => this.sfx.ensure(),
+      preview: () => this.startDemo(),
+      showMap: () => this.showMap(),
+      gather: (match) => {
+        this.frames.restart();
+        return this.gather(match);
+      },
+      fight: () => {
+        this.startGame(true);
+        this.input.requestLock();
+      },
+    });
     this.bindUi();
   }
+
+  private get match() { return this.menu.match; }
 
   /** Rapier's WebAssembly is already compiled (streamed in as a module dependency). */
   async init() {
@@ -220,7 +212,7 @@ export class Game {
       this.readyFace(i);
     }
     const gl = this.renderer.getContext(), px = new Uint8Array(4);
-    const arms = Object.values(WEAPONS), chosen = this.playerCharacter, final = this.quality;
+    const arms = Object.values(WEAPONS), final = this.quality;
     const side = new THREE.Vector3(1, 0, 0), people = () => this.fighters.filter((f) => !f.beast);
     const draw = (x: number, y: number, z: number) => {
       for (const f of this.fighters) {
@@ -250,11 +242,7 @@ export class Game {
       await breathe();
       this.newWorld();
       if (casting === 0) ROSTER.forEach((foe, i) => this.spawn(i + 1, foeLoadout(foe, arms[i % arms.length], 0), new THREE.Vector3(i * 1.2 - 2.4, 0, -2), false, 0, new THREE.Vector3(i * 1.2 - 2.4, 0, 5)));
-      else CHARACTER_LIST.forEach((c, i) => {
-        this.playerCharacter = c.id;
-        this.spawn(i + 1, playerLoadout(this.playerCharacter, arms[i]), new THREE.Vector3(i * 1.2 - 1.2, 0, -2), i === 0, 0, new THREE.Vector3(i * 1.2 - 1.2, 0, 5));
-      });
-      this.playerCharacter = chosen;
+      else CHARACTER_LIST.forEach((c, i) => this.spawn(i + 1, playerLoadout(c.id, arms[i]), new THREE.Vector3(i * 1.2 - 1.2, 0, -2), i === 0, 0, new THREE.Vector3(i * 1.2 - 1.2, 0, 5)));
       await breathe();
       say('Lighting the torches…');
       draw(0, 1.8, 4);
@@ -363,132 +351,16 @@ export class Game {
     this.camera.updateProjectionMatrix();
   }
 
-  private updateMenuLabels() {
-    const c = CHARACTER_LIST[this.charIdx];
-    const w = WEAPON_LIST[this.weapIdx];
-    this.playerCharacter = c.id;
-    this.playerWeapon = WEAPONS[w.id];
-    const picked: Record<Tab, string> = { fighter: String(this.charIdx), weapon: String(this.weapIdx), match: this.match.id, map: this.map.id };
-    for (const tab of TABS) {
-      const row = $(`tab-${tab}`), open = tab === this.tab;
-      row.ariaSelected = String(open);
-      $(`cards-${tab}`).classList.toggle('hidden', !open);
-      for (const b of document.querySelectorAll<HTMLElement>(`[data-${tab}]`)) {
-        const on = b.dataset[tab] === picked[tab];
-        b.ariaPressed = String(on);
-        if (on) row.querySelector('b')!.textContent = b.textContent;
-      }
-    }
-    $('pickDesc').textContent = { fighter: c, weapon: w, match: this.match, map: this.map }[this.tab].desc;
-  }
-
   /** Make the place look like the chosen map. */
   private showMap() {
-    this.arena.show(this.map);
-    this.particles.dustTint = this.map.dust;
-    this.particles.flakes.visible = this.map.snow > 0;
+    const map = this.menu.map;
+    this.arena.show(map);
+    this.particles.dustTint = map.dust;
+    this.particles.flakes.visible = map.snow > 0;
   }
 
-  /** Pick a match or a map, and look at it from inside the ring. */
-  private async pickFight(match: Match, map: (typeof MAPS)[number]) {
-    this.sfx.ensure();
-    if (map !== this.map) {
-      this.map = map;
-      save('map', map.id);
-      this.showMap();
-    }
-    this.match = match;
-    save('match', match.id);
-    this.view = 'ring';
-    this.updateMenuLabels();
-    this.frames.restart();
-    await this.gather(match);
-    if (this.mode === 'demo' && this.view === 'ring' && this.match === match) this.startDemo();
-  }
-
-  /** Open one of the menu's rows, and look at what it is about: your own man in the pen, or the ring. */
-  private openTab(tab: Tab) {
-    this.tab = tab;
-    this.updateMenuLabels();
-    const view = tab === 'match' || tab === 'map' ? 'ring' : 'pen';
-    if (view === this.view) return;
-    if (view === 'ring') void this.pickFight(this.match, this.map);
-    else {
-      this.view = view;
-      if (this.mode === 'demo') this.startDemo();
-    }
-  }
-
+  /** The pause and death screens, and the keys that work during a fight. */
   private bindUi() {
-    this.updateMenuLabels();
-    const choose = (fighter: number, weapon: number) => {
-      this.sfx.ensure();
-      if (fighter === this.charIdx && weapon === this.weapIdx && this.view === 'pen') return;
-      this.view = 'pen';
-      this.charIdx = fighter;
-      this.weapIdx = weapon;
-      this.updateMenuLabels();
-      if (this.mode === 'demo') this.startDemo();
-    };
-    for (const b of document.querySelectorAll<HTMLElement>('[data-weapon]')) b.addEventListener('click', () => choose(this.charIdx, Number(b.dataset.weapon)));
-    for (const b of document.querySelectorAll<HTMLElement>('[data-fighter]')) b.addEventListener('click', () => choose(Number(b.dataset.fighter), this.weapIdx));
-    for (const b of document.querySelectorAll<HTMLElement>('[data-match]')) b.addEventListener('click', () => this.pickFight(MATCHES.find((m) => m.id === b.dataset.match)!, this.map));
-    for (const b of document.querySelectorAll<HTMLElement>('[data-map]')) b.addEventListener('click', () => this.pickFight(this.match, MAPS.find((m) => m.id === b.dataset.map)!));
-    for (const tab of TABS) $(`tab-${tab}`).addEventListener('click', () => this.openTab(tab));
-    /** The next row down, or the next picture along. */
-    const nextTab = (by: number) => {
-      const tab = TABS[(TABS.indexOf(this.tab) + by + TABS.length) % TABS.length];
-      if (document.activeElement?.role === 'tab') $(`tab-${tab}`).focus();
-      this.openTab(tab);
-    };
-    const nextCard = (by: number) => {
-      const cards = [...$(`cards-${this.tab}`).querySelectorAll('button')];
-      cards[(cards.findIndex((b) => b.ariaPressed === 'true') + by + cards.length) % cards.length].click();
-    };
-    const keys = $('keys') as HTMLDialogElement;
-    $('showKeys').addEventListener('click', () => keys.showModal());
-    $('hideKeys').addEventListener('click', () => keys.close());
-    window.addEventListener('keydown', (e) => {
-      if (this.mode !== 'demo' || keys.open || !document.getElementById('loading')?.classList.contains('hidden')) return;
-      if (e.code === 'ArrowLeft') nextCard(-1);
-      else if (e.code === 'ArrowRight') nextCard(1);
-      else if (e.code === 'ArrowUp') nextTab(-1);
-      else if (e.code === 'ArrowDown') nextTab(1);
-      else if (e.code === 'Enter' && (!(e.target instanceof HTMLButtonElement) || e.target.ariaPressed === 'true' || e.target.ariaSelected === 'true')) $('startFight').click();
-      else return;
-      e.preventDefault();
-      // Or the key press that starts the fight would also skip the entrance.
-      e.stopImmediatePropagation();
-    });
-    $('startFight').addEventListener('click', async () => {
-      this.sfx.ensure();
-      const match = this.match;
-      await this.gather(match); // at once, unless an animal is still being made
-      if (this.mode !== 'demo' || this.match !== match) return;
-      this.startGame(this.playerWeapon, true);
-      this.input.requestLock();
-    });
-    const menu = $('menu');
-    menu.addEventListener('pointerdown', (e) => {
-      if (this.mode !== 'demo') return;
-      if ((e.target as HTMLElement).closest('button, .panel, .shelf, dialog')) return;
-      this.dragging = true;
-      this.dragX = e.clientX;
-      menu.classList.add('dragging');
-    });
-    window.addEventListener('pointermove', (e) => {
-      if (!this.dragging || this.mode !== 'demo') return;
-      if (this.view === 'pen') this.previewAngle -= (e.clientX - this.dragX) * 0.01;
-      else this.ringAngle -= (e.clientX - this.dragX) * 0.006;
-      this.dragX = e.clientX;
-    });
-    const stopDrag = () => {
-      if (!this.dragging) return;
-      this.dragging = false;
-      menu.classList.remove('dragging');
-    };
-    window.addEventListener('pointerup', stopDrag);
-    window.addEventListener('pointercancel', stopDrag);
     $('pause').addEventListener('click', () => {
       this.setPaused(false);
       if (!this.over) this.input.requestLock();
@@ -515,12 +387,12 @@ export class Game {
       this.sfx.ensure();
       if (this.mode !== 'play' || this.paused) return;
       if (this.over) this.tryRestart();
-      else if (this.entrance) this.startGame(this.playerWeapon);
+      else if (this.entrance) this.startGame();
       if (!this.over && !this.input.locked) this.input.requestLock();
     });
     window.addEventListener('keydown', (e) => {
       if (this.mode !== 'play') return;
-      if (this.entrance && !this.paused && !e.repeat && (e.code === 'Space' || e.code === 'Enter')) this.startGame(this.playerWeapon);
+      if (this.entrance && !this.paused && !e.repeat && (e.code === 'Space' || e.code === 'Enter')) this.startGame();
       else if (e.code === 'KeyR') this.restart();
       else if (e.code === 'KeyE' && !e.repeat && !this.over && !this.paused && !this.entrance) {
         const from = this.lootable();
@@ -633,7 +505,7 @@ export class Game {
     this.fighters.push(b);
     this.ais.push(new BeastMind(b, skill));
     b.onCry = (cry, power) => {
-      if (this.mode !== 'play' && this.view !== 'ring') return;
+      if (this.mode !== 'play' && this.menu.view !== 'ring') return;
       if (this.mode === 'play' && cry === 'roar' && kind !== 'wolf') this.shake = Math.min(1, this.shake + 0.22); // felt as much as heard
       this.sfx.cry(kind, cry, power, this.placeOf(b.headPos(new THREE.Vector3())));
     };
@@ -675,9 +547,9 @@ export class Game {
     this.newWorld();
     this.entrance = null;
     this.hud.cinema(false);
-    const ring = this.view === 'ring';
+    const ring = this.menu.view === 'ring';
     // Waiting in the pen, back to the gate; or out in the ring, facing whoever it is to be.
-    this.spawn(0, playerLoadout(this.playerCharacter, this.playerWeapon), ring ? new THREE.Vector3(0, 0, 1.9) : new THREE.Vector3(0, 0, WAITING_Z), true, 0, ring ? new THREE.Vector3(0, 0, -2) : new THREE.Vector3(-0.9, 0, WAITING_Z + 3));
+    this.spawn(0, playerLoadout(this.menu.character, this.menu.weapon), ring ? new THREE.Vector3(0, 0, 1.9) : new THREE.Vector3(0, 0, WAITING_Z), true, 0, ring ? new THREE.Vector3(0, 0, -2) : new THREE.Vector3(-0.9, 0, WAITING_Z + 3));
     if (ring) {
       const who = this.match.rounds[0], at = new THREE.Vector3(0, 0, 1.9);
       who.forEach((o, i) => {
@@ -694,8 +566,7 @@ export class Game {
   }
 
   /** `entrance`: walk out of the pen first. Otherwise the two of you are already squared up. */
-  private startGame(weapon: WeaponDef, entrance = false) {
-    this.playerWeapon = weapon;
+  private startGame(entrance = false) {
     this.mode = 'play';
     this.over = false;
     this.roundOver = false;
@@ -703,10 +574,10 @@ export class Game {
     this.kills = 0;
     this.setPaused(false);
     this.newWorld();
-    this.player = this.spawn(0, playerLoadout(this.playerCharacter, weapon), new THREE.Vector3(0, 0, entrance ? WAITING_Z : 3.3), true);
+    this.player = this.spawn(0, playerLoadout(this.menu.character, this.menu.weapon), new THREE.Vector3(0, 0, entrance ? WAITING_Z : 3.3), true);
     this.playerHand.set(0.05, -0.1);
     this.nextRound(entrance ? -13.4 : -3.3);
-    $('menu').classList.add('hidden');
+    this.menu.show(false);
     this.hud.hideBanner();
     this.hud.show(!entrance);
     this.hud.cinema(entrance);
@@ -729,7 +600,7 @@ export class Game {
 
   private restart() {
     this.hud.hideBanner();
-    this.startGame(this.playerWeapon);
+    this.startGame();
     this.input.requestLock();
   }
 
@@ -742,7 +613,7 @@ export class Game {
     this.input.exitLock();
     this.hud.show(false);
     this.hud.hideBanner();
-    $('menu').classList.remove('hidden');
+    this.menu.show(true);
     this.startDemo();
   }
 
@@ -922,7 +793,7 @@ export class Game {
       f.input.handY = -0.4 + Math.sin(t * 1.9 + i * 2) * 0.025;
       f.input.thrust = false;
     });
-    if (this.view === 'pen') return;
+    if (this.menu.view === 'pen') return;
     this.nextRoar -= dt;
     if (this.nextRoar > 0) return;
     this.nextRoar = rand(7, 11);
@@ -1104,8 +975,8 @@ export class Game {
       const f = this.fighters[0];
       if (f) focus.copy(f.pelvisPos(new THREE.Vector3()));
       focus.y = 0;
-      const ring = this.view === 'ring';
-      const a = ring ? 0.8 + 0.3 * Math.sin(this.last * 0.00016) + this.ringAngle : this.previewAngle;
+      const ring = this.menu.view === 'ring';
+      const a = ring ? 0.8 + 0.3 * Math.sin(this.last * 0.00016) + this.menu.angle.ring : this.menu.angle.pen;
       const r = ring ? 6.6 : 2.95;
       // Keep the fighter framed on the right half of the screen, above the pictures, at every angle.
       const rightX = Math.cos(a);

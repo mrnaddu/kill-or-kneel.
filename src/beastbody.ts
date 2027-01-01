@@ -236,7 +236,6 @@ export function readyBeast(kind: BeastKind): Promise<Mould> {
   moulds.set(kind, m);
   return m;
 }
-export const beastReady = (kind: BeastKind) => finished.has(kind);
 
 export interface BeastFigure {
   root: THREE.Group;

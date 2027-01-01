@@ -102,7 +102,7 @@ const relief = (map: THREE.Texture, steep: number, dents: number) => {
   return normalMap(h, steep, map);
 };
 
-export const MATS = {
+const MATS = {
   steel: coated({
     color: 0xb9bdc3,
     metalness: 0.9,

@@ -19,7 +19,7 @@ export interface Shape {
   /** Carve it out instead. */
   cut?: boolean;
 }
-export type Field = (x: number, y: number, f: number) => number;
+type Field = (x: number, y: number, f: number) => number;
 
 const { abs, max, min, sqrt, hypot, sin, cos } = Math;
 

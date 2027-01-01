@@ -38,7 +38,7 @@ export function hiss(out: Float32Array, at: number, dur: number, f0: number, f1:
 }
 
 /** Something heavy and soft: a falling note, driven hard enough that small speakers still give its upper half. */
-export function thump(out: Float32Array, at: number, f0: number, f1: number, dur: number, amp: number) {
+function thump(out: Float32Array, at: number, f0: number, f1: number, dur: number, amp: number) {
   const from = Math.floor(at * RATE), n = Math.floor(dur * RATE);
   let phase = 0;
   for (let i = 0; i < n && from + i < out.length; i++) {

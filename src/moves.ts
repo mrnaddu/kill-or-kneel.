@@ -18,7 +18,7 @@ const CHANNELS = [
   'hold',
 ] as const;
 type Channel = (typeof CHANNELS)[number];
-export type Pose = Record<Channel, number>;
+type Pose = Record<Channel, number>;
 export type Move = { times: number[]; poses: Pose[]; slopes: Pose[]; end: number };
 
 const REST: Pose = {
