@@ -4,6 +4,16 @@ Anyone can walk in. One walks out.
 
 Physics-driven ring fights in the browser, against swordsmen, a wolf, a bear or a tiger. Built with TypeScript, three.js and Rapier.
 
+![The home page: Aldric in plate armour, waiting behind the gate](docs/home.jpg)
+
+## What's in it
+
+- **Fighters:** Recruit, Aldric and Templar, from a padded coat to full plate
+- **Weapons:** longsword, mace and spear, and you can take a fallen enemy's weapon
+- **Opponents:** swordsmen one at a time, two men at once, a wolf, a bear or a tiger
+- **Grounds:** Village, Snowfield, Torchlight and Colosseum
+- **Hits that matter:** cuts show where they land, and a hurt arm or leg changes how a fighter moves
+
 ## Run it
 
 Needs Node.js 20.19 or newer, or 22.12 or newer.
