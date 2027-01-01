@@ -1,7 +1,7 @@
 /** Small things remembered in the browser between visits. Where storage is blocked, nothing is remembered and nothing breaks. */
-const NOW = 'all-comers.';
+const NOW = 'kill-or-kneel.';
 /** What the game was called before, newest first: choices saved then still count. */
-const BEFORE = ['wager-of-battle.', 'steelbound.'];
+const BEFORE = ['all-comers.', 'wager-of-battle.', 'steelbound.'];
 
 export function recall(key: string): string | null {
   try {
